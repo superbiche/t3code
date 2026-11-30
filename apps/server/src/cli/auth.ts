@@ -1,18 +1,27 @@
 import {
   AuthAccessWriteScope,
+  AuthMcpClientAccess,
   AuthRevokePairingLinkInput,
   AuthSessionId,
   AuthStandardClientScopes,
+  isRuntimeModeAbove,
+  managedRuntimeModeCeilingMessage,
+  mcpClientScopes,
+  type AuthGrantScope,
 } from "@t3tools/contracts";
 import * as Console from "effect/Console";
+import * as DateTime from "effect/DateTime";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as References from "effect/References";
 import * as Schema from "effect/Schema";
 import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 
 import {
   formatConnectDeviceList,
@@ -22,7 +31,7 @@ import {
   formatSessionList,
 } from "../cliAuthFormat.ts";
 import * as ServerConfig from "../config.ts";
-import { authScopesFlag } from "./authScopes.ts";
+import { authScopesFlag, requestedAuthScopesFlag } from "./authScopes.ts";
 import {
   authLocationFlags,
   type CliAuthLocationFlags,
@@ -290,9 +299,75 @@ const connectDeviceCommand = Command.make("connect-device").pipe(
   ]),
 );
 
+const accessFlag = Flag.Literals("access", AuthMcpClientAccess.literals).pipe(
+  Flag.withDescription(
+    "Access level of an MCP client session, as chosen on the approval page. Needs `--subject mcp-client` and grants that level's scopes, so it cannot be combined with `--scope`.",
+  ),
+  Flag.optional,
+);
+
+const issueMcpClientSession = Effect.fn("auth.issueMcpClientSession")(function* (
+  environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
+  request: {
+    readonly access: AuthMcpClientAccess;
+    readonly subject: Option.Option<string>;
+    readonly scopes: ReadonlyArray<AuthGrantScope>;
+    readonly ttl: Option.Option<Duration.Duration>;
+    readonly label: Option.Option<string>;
+  },
+) {
+  const { access } = request;
+  const refuse = (userMessage: string) => new CliError.UserError({ cause: access, userMessage });
+  if (Option.getOrUndefined(request.subject) !== EnvironmentAuth.MCP_CLIENT_SUBJECT) {
+    return yield* refuse(
+      `--access sets an MCP client's access level; add --subject ${EnvironmentAuth.MCP_CLIENT_SUBJECT}.`,
+    );
+  }
+  if (request.scopes.length > 0) {
+    return yield* refuse("--access grants the scopes of its level; remove --scope.");
+  }
+  // The approval page offers no level above the policy's ceiling; neither does the CLI.
+  const { document } = yield* ManagedPolicy.ManagedPolicy;
+  const ceiling = document?.limits?.maxRuntimeMode;
+  if (
+    document !== undefined &&
+    ceiling !== undefined &&
+    access !== "read-only" &&
+    isRuntimeModeAbove(access, ceiling)
+  ) {
+    return yield* refuse(
+      `${managedRuntimeModeCeilingMessage(document.organization, ceiling)} Issue the session at that level or lower.`,
+    );
+  }
+  // Sharing & access rejects a blank label, so it falls back to the default.
+  const label = request.label.pipe(
+    Option.map((given) => given.trim()),
+    Option.filter((given) => given.length > 0),
+    Option.getOrElse(() => `MCP client (${access})`),
+  );
+  const client = { label, deviceType: "bot" } as const;
+  const issued = yield* environmentAuth.issueMcpClientSession({
+    label,
+    access,
+    peerLink: false,
+    client,
+    ...(Option.isSome(request.ttl) ? { ttl: request.ttl.value } : {}),
+  });
+  return {
+    sessionId: issued.sessionId,
+    token: issued.token,
+    method: "bearer-access-token",
+    scopes: mcpClientScopes(access),
+    subject: EnvironmentAuth.MCP_CLIENT_SUBJECT,
+    client,
+    expiresAt: DateTime.toUtc(issued.expiresAt),
+  } satisfies EnvironmentAuth.IssuedBearerSession;
+});
+
 const sessionIssueCommand = Command.make("issue", {
   ...authLocationFlags,
-  scopes: authScopesFlag(AuthStandardClientScopes),
+  scopes: requestedAuthScopesFlag(AuthStandardClientScopes),
+  access: accessFlag,
   ttl: ttlFlag,
   label: labelFlag,
   subject: subjectFlag,
@@ -305,12 +380,18 @@ const sessionIssueCommand = Command.make("issue", {
       flags,
       (environmentAuth) =>
         Effect.gen(function* () {
-          const issued = yield* environmentAuth.issueSession({
-            scopes: flags.scopes,
-            ...(Option.isSome(flags.ttl) ? { ttl: flags.ttl.value } : {}),
-            ...(Option.isSome(flags.label) ? { label: flags.label.value } : {}),
-            ...(Option.isSome(flags.subject) ? { subject: flags.subject.value } : {}),
-          });
+          const issued = Option.isSome(flags.access)
+            ? yield* issueMcpClientSession(environmentAuth, {
+                ...flags,
+                access: flags.access.value,
+              })
+            : yield* environmentAuth.issueSession({
+                scopes:
+                  flags.scopes.length > 0 ? [...new Set(flags.scopes)] : AuthStandardClientScopes,
+                ...(Option.isSome(flags.ttl) ? { ttl: flags.ttl.value } : {}),
+                ...(Option.isSome(flags.label) ? { label: flags.label.value } : {}),
+                ...(Option.isSome(flags.subject) ? { subject: flags.subject.value } : {}),
+              });
           yield* Console.log(
             formatIssuedSession(issued, {
               json: flags.json,
