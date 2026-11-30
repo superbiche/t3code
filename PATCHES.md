@@ -92,7 +92,13 @@ Known upstream overlaps:
 ### Build
 
 `vp i && vp run t3#build` writes the server bundle and the web client to
-`apps/server/dist`. Run it with `node apps/server/dist/bin.mjs serve`.
+`apps/server/dist`. Run it with `node apps/server/dist/bin.mjs serve` from the
+built checkout. The bundle is not self-contained: it still loads packages from
+the workspace's `node_modules`, so ship it together with them.
+
+Releases ship a self-contained single executable instead. It needs the native
+resource monitor (`vp run build:resource-monitor`), then
+`node scripts/build-cli-archive.ts --platform linux --arch x64 --version <v> --output-dir <dir>`.
 
 Builds outside pingdotgg/t3code report the `dev` telemetry channel unless
 `T3CODE_TELEMETRY_CHANNEL` is set at build time. A `dev` build also honours
