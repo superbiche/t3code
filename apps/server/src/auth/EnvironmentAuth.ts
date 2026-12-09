@@ -104,6 +104,8 @@ export interface McpClientSession {
   readonly access: AuthMcpClientAccess;
   /** Another T3 Code environment's link, whose work here stays within it. */
   readonly peerLink: boolean;
+  /** Signed opt-in allowing this non-peer MCP client session to inspect and answer permission prompts. */
+  readonly approvalsOperate?: true;
   /** When a peer link's session ends unless it is used again; the linking side keeps this. */
   readonly linkExpiresAt?: DateTime.Utc;
 }
@@ -666,6 +668,7 @@ export class EnvironmentAuth extends Context.Service<
       readonly label: string;
       readonly access: AuthMcpClientAccess;
       readonly peerLink: boolean;
+      readonly approvalsOperate?: boolean;
       readonly client: AuthClientMetadata;
       readonly ttl?: Duration.Duration;
       /**
@@ -1724,6 +1727,9 @@ export const make = Effect.gen(function* () {
               ? (session.runtimeModeCeiling ?? "approval-required")
               : "read-only",
             peerLink: session.peerLink === true,
+            ...(session.approvalsOperate === true && session.peerLink !== true
+              ? { approvalsOperate: true as const }
+              : {}),
           } satisfies McpClientSession;
           if (session.peerLink !== true || session.expiresAt === undefined) return client;
           return {
@@ -1763,6 +1769,7 @@ export const make = Effect.gen(function* () {
         ttl: input.ttl ?? MCP_CLIENT_SESSION_TTL,
         ...(input.access === "read-only" ? {} : { runtimeModeCeiling: input.access }),
         peerLink: input.peerLink,
+        ...(input.approvalsOperate === true && !input.peerLink ? { approvalsOperate: true } : {}),
         client: { ...input.client, label: input.label, deviceType: "bot" },
       })
       .pipe(

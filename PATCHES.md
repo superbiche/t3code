@@ -136,3 +136,47 @@ once upstream adds `environmentId` to `AttachmentToolkit`.
 - `apps/server/src/peer/PeerForwarding.ts`
 - `apps/server/src/peer/PeerForwarding.test.ts`
 - This file.
+
+## `approval-relay`: hub-only `t3_pending_approval` MCP tool & `--allow-approvals` claim
+
+### What it does
+
+Lets a dedicated coordinator surface (Antiphon) inspect and answer pending native T3 permission
+approvals (`command`, `file-read`, `file-change`, `mcp-elicitation`, `permission`) across every
+linked environment (`rainbow`, `tuxedo`, `agent-dev`, and future hosts) through `t3-hub`, with
+**zero patch** to stock upstream T3 servers/AppImages and **strict isolation from agent tokens**:
+
+- Adds opt-in HMAC-signed session claim `apo: 1` (`approvalsOperate`) in `SessionStore.ts`,
+  minted ONLY via `t3 auth session issue --subject mcp-client --access <level> --allow-approvals`
+  (refused without `--access` or on `read-only`; stripped for peer links).
+- Adds `t3_pending_approval` (`action: "list" | "respond"`, optional `environmentId`, `threadId`,
+  `requestId`, `decision`, `feedback`) gated BOTH at discovery (`McpSchema.EnabledWhen` =
+  `approvalsCallersOnly`) AND at execution (`capability_denied` for every thread token, peer link,
+  OAuth client, and standard `T3_MCP_TOKEN` harness session lacking `--allow-approvals`).
+- Relays linked environments via `PeerApprovalRelay` using the unmodified peer's existing
+  `POST /api/peer-link/client-pairing` (`scopes: ["orchestration:read", "orchestration:operate"]`)
+  + `POST /oauth/token` (persisted in `ServerSecretStore` on the hub PVC, auto-re-paired on 401)
+  + `POST /api/auth/websocket-ticket` + `/ws` RPC (`orchestration.v2.getThreadProjection` and
+  `orchestration.v2.dispatchCommand({ type: "runtime-request.respond" })`).
+
+### Why it stays in the fork
+
+Needed by Antiphon K61 Topic 23 under D36 (all T3 access flows through `t3-hub`; workstations run
+unmodified stock T3). Only the hub image needs it; drop if upstream adds an equivalent
+non-agent-accessible approval relay API.
+
+### Files
+
+- `apps/server/src/auth/SessionStore.ts`
+- `apps/server/src/auth/EnvironmentAuth.ts`
+- `apps/server/src/auth/McpOAuth.ts`
+- `apps/server/src/cli/auth.ts`
+- `apps/server/src/cli/auth.test.ts`
+- `apps/server/src/mcp/McpInvocationContext.ts`
+- `apps/server/src/mcp/toolkits/approval/tools.ts`
+- `apps/server/src/mcp/toolkits/approval/handlers.ts`
+- `apps/server/src/mcp/McpHttpServer.ts`
+- `apps/server/src/peer/PeerApprovalRelay.ts`
+- `apps/server/src/peer/PeerApprovalRelay.test.ts`
+- `apps/server/src/server.ts`
+- This file.

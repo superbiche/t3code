@@ -46,6 +46,8 @@ export interface McpClientCaller {
    * session as `linkOrigin`, and it changes only that work (`linkOrigin.ts`).
    */
   readonly linked?: boolean | undefined;
+  /** Signed opt-in allowing this non-peer MCP client session to inspect and answer permission prompts. */
+  readonly approvalsOperate?: true | undefined;
   /** When a peer link's session ends unless it is used again, answered as `T3-Link-Expires-At`. */
   readonly linkExpiresAt?: DateTime.Utc | undefined;
   /**
@@ -252,6 +254,22 @@ export const linkedCallersOnly = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope?.client?.linked === true;
+};
+
+/**
+ * `McpSchema.EnabledWhen` for permission approval tools: only visible to non-thread, non-peer
+ * MCP client sessions minted with `--allow-approvals` (never agents' `T3_MCP_TOKEN`).
+ * Discovery only: handlers still refuse unauthorized callers with `capability_denied`.
+ */
+export const approvalsCallersOnly = (): boolean => {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    scope !== undefined &&
+    scope.thread === undefined &&
+    scope.client?.linked !== true &&
+    scope.client?.approvalsOperate === true
+  );
 };
 
 /** `McpSchema.EnabledWhen` for tools that only serve links, hidden while a policy turns them off. */

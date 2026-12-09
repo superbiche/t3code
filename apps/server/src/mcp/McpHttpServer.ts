@@ -90,6 +90,8 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import * as ProjectHandlers from "./toolkits/project/handlers.ts";
 import { AttachmentToolkit } from "./toolkits/attachment/tools.ts";
 import * as AttachmentHandlers from "./toolkits/attachment/handlers.ts";
+import { ApprovalToolkit } from "./toolkits/approval/tools.ts";
+import * as ApprovalHandlers from "./toolkits/approval/handlers.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
 import { WorkflowToolkit } from "./toolkits/workflow/tools.ts";
 import * as WorkflowHandlers from "./toolkits/workflow/handlers.ts";
@@ -1614,6 +1616,11 @@ export const layerAttachmentToolkit = toolkitRegistration(
   AttachmentHandlers.layer,
 ).pipe(Layer.provide(PendingUploadOwners.layer));
 
+export const layerApprovalToolkit = toolkitRegistration(
+  ApprovalToolkit,
+  ApprovalHandlers.layer,
+);
+
 export const layerPullRequestsToolkit = toolkitRegistration(
   PullRequestsToolkit,
   PullRequestsHandlers.layer,
@@ -1672,6 +1679,7 @@ export const layerTools = Layer.mergeAll(
   layerThreadToolkit,
   layerWorkflowToolkit,
   layerAttachmentToolkit,
+  layerApprovalToolkit,
   layerProjectRegistration,
   layerFeedbackToolkit,
   layerEnvironmentToolkit,

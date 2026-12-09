@@ -256,5 +256,57 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, 
         );
       }).pipe(Effect.provide(Layer.fresh(TestConsole.layer))),
     );
+
+    it.effect(
+      "grants approvalsOperate ONLY when --allow-approvals is passed and refuses invalid flag combinations",
+      () =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-auth-approvals-" });
+          const refusal = (args: ReadonlyArray<string>) =>
+            runCli(["auth", "session", "issue", "--base-dir", baseDir, ...args]).pipe(
+              Effect.flip,
+              Effect.map(String),
+            );
+
+          // Standard full-access harness token does NOT gain approvalsOperate.
+          const harness = yield* issue(baseDir, [
+            "--subject",
+            "mcp-client",
+            "--access",
+            "full-access",
+            "--label",
+            "rainbow harness",
+          ]);
+          const harnessClient = yield* authenticateMcpClient(baseDir, harness.token);
+          assert.equal(harnessClient.access, "full-access");
+          assert.isUndefined(harnessClient.approvalsOperate);
+
+          // Opt-in Antiphon token carries signed approvalsOperate: true.
+          const antiphon = yield* issue(baseDir, [
+            "--subject",
+            "mcp-client",
+            "--access",
+            "full-access",
+            "--allow-approvals",
+            "--label",
+            "rainbow antiphon",
+          ]);
+          const antiphonClient = yield* authenticateMcpClient(baseDir, antiphon.token);
+          assert.equal(antiphonClient.access, "full-access");
+          assert.equal(antiphonClient.approvalsOperate, true);
+          assert.isFalse(antiphonClient.peerLink);
+
+          // Refusals: missing --access or read-only access.
+          assert.include(
+            yield* refusal(["--allow-approvals"]),
+            "--allow-approvals requires --subject mcp-client and --access <level>.",
+          );
+          assert.include(
+            yield* refusal(["--subject", "mcp-client", "--access", "read-only", "--allow-approvals"]),
+            "--allow-approvals cannot be combined with --access read-only.",
+          );
+        }).pipe(Effect.provide(Layer.fresh(TestConsole.layer))),
+    );
   },
 );

@@ -646,6 +646,9 @@ export const layerMcpClientAuthenticator = Layer.effect(
                     label: client.label,
                     access: client.access,
                     linked: client.peerLink,
+                    ...(client.approvalsOperate === true && !client.peerLink
+                      ? { approvalsOperate: true as const }
+                      : {}),
                     linkExpiresAt: client.linkExpiresAt,
                     ...(client.peerLink ? {} : { hostedAppUrl }),
                   },

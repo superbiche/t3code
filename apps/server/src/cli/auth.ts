@@ -306,10 +306,18 @@ const accessFlag = Flag.Literals("access", AuthMcpClientAccess.literals).pipe(
   Flag.optional,
 );
 
+const allowApprovalsFlag = Flag.Boolean("allow-approvals").pipe(
+  Flag.withDefault(false),
+  Flag.withDescription(
+    "Opt-in signed claim allowing a non-read-only MCP client session (e.g. Antiphon, never agent harnesses) to inspect and respond to pending permission approvals via `t3_pending_approval`.",
+  ),
+);
+
 const issueMcpClientSession = Effect.fn("auth.issueMcpClientSession")(function* (
   environmentAuth: EnvironmentAuth.EnvironmentAuth["Service"],
   request: {
     readonly access: AuthMcpClientAccess;
+    readonly allowApprovals: boolean;
     readonly subject: Option.Option<string>;
     readonly scopes: ReadonlyArray<AuthGrantScope>;
     readonly ttl: Option.Option<Duration.Duration>;
@@ -325,6 +333,11 @@ const issueMcpClientSession = Effect.fn("auth.issueMcpClientSession")(function* 
   }
   if (request.scopes.length > 0) {
     return yield* refuse("--access grants the scopes of its level; remove --scope.");
+  }
+  if (request.allowApprovals && access === "read-only") {
+    return yield* refuse(
+      "--allow-approvals cannot be combined with --access read-only.",
+    );
   }
   // The approval page offers no level above the policy's ceiling; neither does the CLI.
   const { document } = yield* ManagedPolicy.ManagedPolicy;
@@ -350,6 +363,7 @@ const issueMcpClientSession = Effect.fn("auth.issueMcpClientSession")(function* 
     label,
     access,
     peerLink: false,
+    ...(request.allowApprovals ? { approvalsOperate: true } : {}),
     client,
     ...(Option.isSome(request.ttl) ? { ttl: request.ttl.value } : {}),
   });
@@ -368,6 +382,7 @@ const sessionIssueCommand = Command.make("issue", {
   ...authLocationFlags,
   scopes: requestedAuthScopesFlag(AuthStandardClientScopes),
   access: accessFlag,
+  allowApprovals: allowApprovalsFlag,
   ttl: ttlFlag,
   label: labelFlag,
   subject: subjectFlag,
@@ -380,6 +395,13 @@ const sessionIssueCommand = Command.make("issue", {
       flags,
       (environmentAuth) =>
         Effect.gen(function* () {
+          if (flags.allowApprovals && Option.isNone(flags.access)) {
+            return yield* new CliError.UserError({
+              cause: flags.allowApprovals,
+              userMessage:
+                "--allow-approvals requires --subject mcp-client and --access <level>.",
+            });
+          }
           const issued = Option.isSome(flags.access)
             ? yield* issueMcpClientSession(environmentAuth, {
                 ...flags,
