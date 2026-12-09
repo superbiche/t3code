@@ -4,6 +4,7 @@ import {
   AttachmentCreateUploadUrlResult,
   AttachmentDeleteInput,
   MessageId,
+  OrchestratorMcpEnvironmentTarget,
   RunId,
   ThreadId,
   OrchestrationV2RunStatus,
@@ -35,7 +36,10 @@ const AttachmentUploadTool = Tool.make("t3_attachment_prepare_upload", {
   ...shared,
   description:
     "Get an upload URL. POST the file's exact bytes to `uploadUrl` (else this server's `relativeUrl`), then send via `t3_thread_send_attachments` with the returned `attachmentId`.",
-  parameters: Schema.Struct({ upload: AgentAttachmentCreateUploadUrlInput }),
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    upload: AgentAttachmentCreateUploadUrlInput,
+  }),
   success: Schema.Struct({
     ...AttachmentCreateUploadUrlResult.fields,
     uploadUrl: Schema.optionalKey(Schema.String),
@@ -44,7 +48,10 @@ const AttachmentUploadTool = Tool.make("t3_attachment_prepare_upload", {
 const AttachmentDiscardTool = Tool.make("t3_attachment_discard", {
   ...shared,
   description: "Discard a pending upload (not a sent attachment).",
-  parameters: AttachmentDeleteInput,
+  parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
+    ...AttachmentDeleteInput.fields,
+  }),
   success: Schema.Struct({}),
 }).annotate(Tool.Destructive, true);
 const AttachmentSendTool = Tool.make("t3_thread_send_attachments", {
@@ -53,6 +60,7 @@ const AttachmentSendTool = Tool.make("t3_thread_send_attachments", {
   description:
     "Send uploaded attachments as a new message to a thread. No retry key. Target modes cannot exceed yours. Success does not mean the provider read them or finished.",
   parameters: Schema.Struct({
+    environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     message: Schema.optional(Schema.String.check(Schema.isMaxLength(120000))),
     attachments: Schema.Array(McpAttachmentInput).check(

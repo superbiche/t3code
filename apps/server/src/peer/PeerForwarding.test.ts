@@ -25,6 +25,7 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as AssetSigner from "../assets/AssetSigner.ts";
 import type { ProjectionTimelinePageOptions } from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -106,7 +107,26 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
     shellOf(threadId).pipe(
       Effect.map(
         (thread) =>
-          ({ thread, runs: [run("running")], runtimeRequests: [], providerTurns: [] }) as never,
+          ({
+            thread,
+            messages: [
+              {
+                id: "message:existing",
+                attachments: [
+                  {
+                    type: "image",
+                    id: "owned-box-image",
+                    name: "existing.png",
+                    mimeType: "image/png",
+                    sizeBytes: 12,
+                  },
+                ],
+              },
+            ],
+            runs: [run("running")],
+            runtimeRequests: [],
+            providerTurns: [],
+          }) as never,
       ),
     );
   return Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -122,7 +142,11 @@ const boxThreads = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) => {
     getShellSnapshot: () => linked.pipe(Effect.map((shell) => ({ threads: [shell] }) as never)),
     sendToThread: (input) =>
       Ref.update(seen, (current) => ({ ...current, sends: [...current.sends, input] })).pipe(
-        Effect.as({ run: run("running"), delivery: "started" } as never),
+        Effect.as({
+          run: run("running"),
+          delivery: "started",
+          message: { attachments: input.attachments ?? [] },
+        } as never),
       ),
     dispatch: (command) =>
       Ref.update(seen, (current) => ({
@@ -244,9 +268,14 @@ const serveBox = (seen: Ref.Ref<Seen>, linkSession: Ref.Ref<string>) =>
       McpHttpServer.layerOrchestratorToolkit,
       McpHttpServer.layerProjectRegistration,
       McpHttpServer.layerThreadToolkit,
+      McpHttpServer.layerAttachmentToolkit,
     ).pipe(
-      Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
-      Layer.provide(NodeCrypto.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer)),
+          DocumentText.layer,
+        ).pipe(Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+      ),
       Layer.provide(boxThreads(seen, linkSession)),
       Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
       Layer.provide(boxLaunches(seen)),
@@ -307,7 +336,9 @@ const makeLaptop = Effect.gen(function* () {
     McpHttpServer.layerOrchestratorToolkit,
     McpHttpServer.layerProjectRegistration,
     McpHttpServer.layerThreadToolkit,
+    McpHttpServer.layerAttachmentToolkit,
   ).pipe(
+    Layer.provide(AssetSigner.layer.pipe(Layer.provideMerge(ServerSecretStore.layer))),
     Layer.provide(DocumentText.layer.pipe(Layer.provideMerge(NodeServices.layer))),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
@@ -835,6 +866,62 @@ it.effect("refuses what a linked environment cannot take before anything leaves"
         expect(failureOf(relayed), name).toMatchObject({ code: "capability_denied" });
       }
       expect(yield* Ref.get(b.bearers)).toEqual([]);
+    }),
+  ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+it.effect("forwards attachment prepare, discard, and send tools to a linked environment", () =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const seen = yield* Ref.make<Seen>(nothingSeen);
+      const linkSession = yield* Ref.make("");
+      const b = yield* serveBox(seen, linkSession);
+      const a = yield* makeLaptop;
+
+      yield* linkTo(a.links, b, "full-access");
+      yield* Ref.set(linkSession, (yield* b.linkedSessions)[0]!.sessionId);
+
+      // Prepare upload on Box: returns Box's origin in uploadUrl.
+      const prepared = yield* a.call("thread:laptop-full", "t3_attachment_prepare_upload", {
+        environmentId: box.environmentId,
+        upload: { type: "image", name: "shot.png", mimeType: "image/png", sizeBytes: 12 },
+      });
+      expect(prepared.isError).toBe(false);
+      const preparedBody = prepared.structuredContent as {
+        readonly attachmentId: string;
+        readonly relativeUrl: string;
+        readonly uploadUrl?: string;
+      };
+      expect(preparedBody.relativeUrl).toContain("/api/attachments/upload/");
+      expect(preparedBody.uploadUrl).toBe(`${b.url}${preparedBody.relativeUrl}`);
+
+      // Discard that staged upload on Box.
+      const discarded = yield* a.call("thread:laptop-full", "t3_attachment_discard", {
+        environmentId: box.environmentId,
+        attachmentId: preparedBody.attachmentId,
+      });
+      expect(discarded.isError).toBe(false);
+
+      // Send attachments to Box's thread: not rejected by the launch-attachment guard.
+      const sent = yield* a.call("thread:laptop-full", "t3_thread_send_attachments", {
+        environmentId: box.environmentId,
+        threadId: boxThread,
+        message: "Inspect this screenshot.",
+        attachments: [
+          {
+            type: "image",
+            id: "owned-box-image",
+            name: "existing.png",
+            mimeType: "image/png",
+            sizeBytes: 12,
+          },
+        ],
+      });
+      expect(sent.isError).toBe(false);
+      expect((yield* Ref.get(seen)).sends).toHaveLength(1);
+      expect((yield* Ref.get(seen)).sends[0]).toMatchObject({
+        threadId: boxThread,
+        text: "Inspect this screenshot.",
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

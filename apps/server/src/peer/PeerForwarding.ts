@@ -177,8 +177,14 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.mapError(unavailable))) as Record<string, unknown>;
     const { environmentId: _target, ...args } = encoded;
     yield* assertWithinLinkAccess(environmentId, args.runtimeMode);
-    // A pending upload lives here, so it cannot go with the call.
-    if (Array.isArray(args.attachments) && args.attachments.length > 0) {
+    // A launch's pending upload lives here, so it cannot go with a forwarded launch.
+    // `t3_thread_send_attachments` forwards attachments staged on the target environment via
+    // `t3_attachment_prepare_upload({ environmentId, ... })`.
+    if (
+      toolName !== "t3_thread_send_attachments" &&
+      Array.isArray(args.attachments) &&
+      args.attachments.length > 0
+    ) {
       return yield* new OrchestratorMcpFailure({
         code: "invalid_request",
         message: "A launch in a linked environment cannot carry attachments yet.",

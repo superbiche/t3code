@@ -105,3 +105,34 @@ Builds outside pingdotgg/t3code report the `dev` telemetry channel unless
 `T3CODE_DEV_MANAGED_POLICY_PATH`. `t3 auth session issue` reads the managed
 policy itself, so give it the same override as `serve`. Whatever the CLI read,
 `/mcp` caps every call to the policy the server loaded.
+
+## `attachment-peer-forwarding`: forward attachment MCP tools by `environmentId`
+
+### What it does
+
+Declares `environmentId: OrchestratorMcpEnvironmentTarget` on the three
+attachment MCP tools so `t3-hub` forwards them through `PeerForwarding` to the
+named linked environment (just as `t3_thread_send` and `t3_thread_organize`
+already do):
+
+- `t3_attachment_prepare_upload` (peer returns its own `uploadUrl` on its origin
+  for the signed upload POST; peer handlers already allow linked callers);
+- `t3_attachment_discard`;
+- `t3_thread_send_attachments` (exempts `t3_thread_send_attachments` from the
+  launch-specific attachment refusal in `PeerForwarding.ts`, while keeping the
+  refusal for `t3_thread_launch`).
+
+### Why it stays in the fork
+
+Needed by Antiphon in D36 hub mode so screenshots pasted or dropped in the Chief
+of Staff composer arrive as native T3 image attachments on the linked
+workstation. Only the hub image needs it; workstations keep stock T3 (whose
+attachment handlers already set `{ linkedCallers: "allowed" }`). Drop this patch
+once upstream adds `environmentId` to `AttachmentToolkit`.
+
+### Files
+
+- `apps/server/src/mcp/toolkits/attachment/tools.ts`
+- `apps/server/src/peer/PeerForwarding.ts`
+- `apps/server/src/peer/PeerForwarding.test.ts`
+- This file.
