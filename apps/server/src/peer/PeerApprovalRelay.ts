@@ -348,10 +348,10 @@ const make = Effect.gen(function* () {
   const openPeerWsProtocol = Effect.fn("PeerApprovalRelay.openPeerWsProtocol")(function* (
     environmentId: EnvironmentId,
   ) {
-    if (!(yield* links.enabled)) {
+    if (links.disabled !== undefined) {
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: PeerLinks.LINKED_ENVIRONMENTS_OFF,
+        message: links.disabled,
       });
     }
     const resolved = yield* links.resolve(environmentId).pipe(
