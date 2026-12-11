@@ -57,7 +57,7 @@ these tokens, so no other install needs it.
 
 ### Base
 
-`pingdotgg/t3code` `main` at `71b2abecf1` (2026-11-30).
+`pingdotgg/t3code` `v0.1.16-nightly.20261211.6055` at `24a51190337` (2026-12-11; originally branched from `71b2abecf1` on 2026-11-30).
 
 The patch touches these files:
 
